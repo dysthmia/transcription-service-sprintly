@@ -129,6 +129,20 @@ async def test_handler_commits_offset_only_after_database_commit(
 
 
 @pytest.mark.asyncio
+async def test_source_bucket_is_not_restricted_by_local_allowlist(
+    settings: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings.allowed_source_buckets = frozenset({"different-bucket"})
+    calls: list[str] = []
+    producer = FakeProducer()
+    monkeypatch.setattr("app.infrastructure.kafka.consumer.JobsRepository", FakeRepository)
+    handler = MaterialUploadedConsumer(settings, FakeDatabase(calls), consumer=FakeConsumer(calls), dlq_producer=producer)
+    await handler.handle_message(valid_message())
+    assert calls == ["db_commit", "offset_commit"]
+    assert not producer.sent
+
+
+@pytest.mark.asyncio
 async def test_duplicate_event_does_not_create_another_job(
     settings: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
@@ -186,6 +200,42 @@ async def test_invalid_payload_is_sent_to_dlq_before_offset_commit(
         )
     ]
     assert calls == ["offset_commit"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", [
+    {"schema_version": 2},
+    {"source": {"type": "youtube", "url": "https://youtu.be/dQw4w9WgXcQ"}},
+    {"source": {"bucket": "materials", "key": "source.txt"}},
+])
+async def test_unsupported_contract_goes_to_dlq(settings: SimpleNamespace, change: dict) -> None:
+    calls: list[str] = []
+    producer = FakeProducer()
+    handler = MaterialUploadedConsumer(settings, FakeDatabase(calls), consumer=FakeConsumer(calls), dlq_producer=producer)
+    message = valid_message()
+    payload = json.loads(message.value)
+    payload.update(change)
+    message.value = json.dumps(payload).encode()
+
+    await handler.handle_message(message)
+
+    assert len(producer.sent) == 1
+    assert calls == ["offset_commit"]
+
+
+@pytest.mark.asyncio
+async def test_dlq_failure_does_not_commit_offset(settings: SimpleNamespace) -> None:
+    class FailedProducer(FakeProducer):
+        async def send_and_wait(self, topic: str, value: bytes) -> None:
+            raise RuntimeError("DLQ unavailable")
+
+    calls: list[str] = []
+    handler = MaterialUploadedConsumer(settings, FakeDatabase(calls), consumer=FakeConsumer(calls), dlq_producer=FailedProducer())
+    message = valid_message()
+    message.value = b"invalid"
+    with pytest.raises(RuntimeError, match="DLQ unavailable"):
+        await handler.handle_message(message)
+    assert calls == []
 
 
 @pytest.mark.asyncio

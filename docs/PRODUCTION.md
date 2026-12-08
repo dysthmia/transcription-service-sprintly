@@ -3,8 +3,8 @@
 ## 1. Общие сведения
 
 Transcript — фоновый сервис учебной платформы Sprintly. Он читает из Kafka событие
-`material_uploaded`, сохраняет задачу в PostgreSQL, получает материал из S3 либо
-YouTube, создаёт подробный Markdown-конспект на русском языке, сохраняет
+`material_uploaded`, сохраняет задачу в PostgreSQL, получает материал из S3,
+создаёт подробный Markdown-конспект на русском языке, сохраняет
 `summary.md` в S3 и публикует `summary_generated` или `transcription_failed` через
 Kafka transactional outbox.
 
@@ -90,7 +90,7 @@ chmod 0600 .env
 | Worker | `WORKER_CONCURRENCY`, `JOB_MAX_ATTEMPTS`, `JOB_LEASE_SECONDS`, `WORKER_POLL_INTERVAL_SECONDS`, `SHUTDOWN_GRACE_SECONDS`, `JOB_TARGET_SECONDS` | положительные числа; concurrency подбирается по CPU и лимитам API |
 | PostgreSQL | `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST_PORT` | пароль — случайный секрет; host для Compose: `postgres` |
 | Kafka | `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_CONSUMER_GROUP`, `KAFKA_INPUT_TOPIC`, `KAFKA_OUTPUT_TOPIC`, `KAFKA_INPUT_DLQ_TOPIC`, `KAFKA_SECURITY_PROTOCOL`, `KAFKA_SASL_MECHANISM`, `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD` | только `SSL` или `SASL_SSL`; для `SASL_SSL` все SASL-поля обязательны |
-| S3 | `S3_ENDPOINT_URL`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_OUTPUT_BUCKET`, `S3_ALLOWED_SOURCE_BUCKETS`, `S3_ADDRESSING_STYLE`, `S3_ALLOW_INSECURE_ENDPOINT` | HTTPS; allowlist source bucket обязателен; HTTP допустим только для отдельно утверждённого internal endpoint |
+| S3 | `S3_ENDPOINT_URL`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_OUTPUT_BUCKET`, `S3_ADDRESSING_STYLE`, `S3_ALLOW_INSECURE_ENDPOINT` | HTTPS; ограничить доступ к source bucket через IAM; HTTP допустим только для отдельно утверждённого internal endpoint |
 | AI | `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`, `GROQ_API_KEY`, `GROQ_BASE_URL`, `STT_MODEL` | ключи — секреты, URL только HTTPS |
 | Limits | `MAX_DOCUMENT_FILE_SIZE_MB`, `MAX_SOURCE_FILE_SIZE_MB`, `MAX_MEDIA_FILE_SIZE_MB`, `MAX_PDF_PAGES`, `MAX_MEDIA_DURATION_SECONDS`, `STT_CHUNK_SECONDS`, `API_REQUEST_TIMEOUT_SECONDS`, `MEDIA_COMMAND_TIMEOUT_SECONDS`, `YOUTUBE_DOWNLOAD_TIMEOUT_SECONDS`, `SUMMARY_CHUNK_SIZE` | все положительны; общий лимит source не меньше document/media limit |
 | Storage/observability | `DATA_ROOT`, `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_PORT` | `DATA_ROOT` вне checkout; пароль Grafana обязателен и уникален |
@@ -128,7 +128,6 @@ S3_REGION=ru-1
 S3_ACCESS_KEY_ID=<S3_ACCESS_KEY>
 S3_SECRET_ACCESS_KEY=<S3_SECRET>
 S3_OUTPUT_BUCKET=transcript-summaries
-S3_ALLOWED_SOURCE_BUCKETS=learning-materials
 S3_ADDRESSING_STYLE=auto
 S3_ALLOW_INSECURE_ENDPOINT=false
 
@@ -157,7 +156,7 @@ GRAFANA_PORT=3000
 ## 6. Инфраструктура и права
 
 PostgreSQL принадлежит только Transcript. Пользователь S3 должен иметь минимально
-необходимые права: `GetObject` только на bucket из `S3_ALLOWED_SOURCE_BUCKETS`, и
+необходимые права: `GetObject` только на разрешённые source bucket, и
 `PutObject` только на префикс output bucket. Kafka principal должен читать input и
 DLQ topic, писать output/DLQ и коммитить consumer group offsets.
 
@@ -318,9 +317,9 @@ docker compose --profile observability logs --tail=100 loki alloy grafana
 
 | Проблема | Возможная причина | Диагностика | Решение |
 |---|---|---|---|
-| Worker не стартует | отсутствует/некорректен `.env` | `make app-logs` | исправить обязательную настройку, особенно TLS/SASL/S3 allowlist |
+| Worker не стартует | отсутствует/некорректен `.env` | `make app-logs` | исправить обязательную настройку, особенно TLS/SASL/S3 IAM |
 | Job в `retry_wait` | временный S3/Kafka/AI сбой | `external_request.failed`, `job.retry.scheduled` | восстановить dependency, не менять job вручную |
-| Сообщение в DLQ | неверная схема или запрещённый bucket | `kafka.message.sent_to_dlq` | исправить producer/allowlist, replay только утверждённым процессом |
+| Сообщение в DLQ | неверная схема | `kafka.message.sent_to_dlq` | исправить producer, replay только утверждённым процессом |
 | Нет исходящего события | Kafka недоступна | `outbox.retry.scheduled` | восстановить Kafka; outbox не удалять |
 | `file_too_large` | превышен source/document/media limit | `job.failed` и error code | изменить лимит только после оценки диска/API или отклонить материал |
 | Lease lost | worker завис/перезапущен или БД недоступна | `job.lease.*` | проверить DB и длительность stage; новый владелец безопасно продолжит job |
@@ -331,7 +330,7 @@ docker compose --profile observability logs --tail=100 loki alloy grafana
 - [ ] Проверены `docker compose config --quiet` и production image.
 - [ ] Секреты безопасно настроены; `.env` не в Git.
 - [ ] Kafka TLS/SASL, topics и ACL проверены.
-- [ ] S3 HTTPS, IAM и `S3_ALLOWED_SOURCE_BUCKETS` проверены.
+- [ ] S3 HTTPS и ограничения IAM для bucket проверены.
 - [ ] PostgreSQL persistent storage и backup настроены.
 - [ ] Миграции применены, версия Alembic подтверждена.
 - [ ] Worker и structured logging работают.

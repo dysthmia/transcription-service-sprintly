@@ -219,6 +219,7 @@ class JobsRepository:
         *,
         error_code: str,
         error_message: str,
+        retryable: bool,
         event: NewOutboxEvent,
     ) -> None:
         """Переводит job в failed, создаёт outbox_event."""
@@ -231,7 +232,7 @@ class JobsRepository:
             job.lease_token = None
             job.error_code = error_code
             job.error_message = error_message
-            job.retryable = False
+            job.retryable = retryable
             job.completed_at = datetime.now(UTC)
             self._session.add(self._outbox_event(job_id, event))
 

@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  quality-and-unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.6.14"
+          python-version: "3.12"
+      - run: uv sync --frozen --all-groups
+      - run: uv run --frozen ruff check .
+      - run: uv run --frozen pytest tests/unit
+      - name: Audit locked runtime dependencies
+        run: |
+          uv export --frozen --no-dev --no-emit-project --format requirements-txt --output-file /tmp/requirements.txt
+          uvx --from pip-audit pip-audit --disable-pip --require-hashes -r /tmp/requirements.txt
+
+  postgres-integration:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: transcript_test
+          POSTGRES_USER: transcript
+          POSTGRES_PASSWORD: integration-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U transcript -d transcript_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.6.14"
+          python-version: "3.12"
+      - run: uv sync --frozen --all-groups
+      - run: uv run --frozen pytest -m integration
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://transcript:integration-password@127.0.0.1:5432/transcript_test

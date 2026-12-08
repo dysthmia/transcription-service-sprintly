@@ -145,7 +145,7 @@ async def test_upload_text_uses_default_output_bucket_and_utf8_body(
     s3_client: S3Client,
     fake_api: FakeS3Api,
 ) -> None:
-    await s3_client.upload_text("Конспект", "jobs/job-1/summary.md")
+    await s3_client.upload_text("Конспект", "users/user-1/materials/material-1/jobs/job-1/summary.md")
 
     assert fake_api.calls == [
         (
@@ -153,7 +153,7 @@ async def test_upload_text_uses_default_output_bucket_and_utf8_body(
             (),
             {
                 "Bucket": "output-bucket",
-                "Key": "jobs/job-1/summary.md",
+                "Key": "users/user-1/materials/material-1/jobs/job-1/summary.md",
                 "Body": "Конспект".encode(),
                 "ContentType": "text/markdown; charset=utf-8",
             },
@@ -169,12 +169,12 @@ async def test_upload_file_uses_requested_bucket_and_key(
     source = tmp_path / "summary.md"
     source.write_text("content", encoding="utf-8")
 
-    await s3_client.upload_file(source, "jobs/job-1/summary.md", "custom-bucket")
+    await s3_client.upload_file(source, "users/user-1/materials/material-1/jobs/job-1/summary.md", "custom-bucket")
 
     assert fake_api.calls == [
         (
             "upload_file",
-            (str(source), "custom-bucket", "jobs/job-1/summary.md"),
+            (str(source), "custom-bucket", "users/user-1/materials/material-1/jobs/job-1/summary.md"),
             {},
         )
     ]

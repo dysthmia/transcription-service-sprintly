@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated, Literal
+from typing import Literal
 from urllib.parse import parse_qs, urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -68,15 +68,20 @@ class YouTubeSource(BaseModel):
         return value
 
 
-Source = Annotated[S3Source | YouTubeSource, Field(discriminator="type")]
-
-
 class MaterialUploadedEvent(KafkaEvent):
     """Входящее событие, запрашивающее обработку загруженного материала."""
 
     event_type: Literal["material_uploaded"]
+    schema_version: int = Field(ge=1, le=1)
     material_id: str = Field(min_length=1, max_length=255)
-    source: Source
+    source: S3Source
+
+    @field_validator("schema_version", mode="before")
+    @classmethod
+    def validate_schema_version_type(cls, value: object) -> object:
+        if type(value) not in (int, float):
+            raise ValueError("schema_version must be a JSON number")
+        return value
 
 
 class SummaryLocation(BaseModel):

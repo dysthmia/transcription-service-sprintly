@@ -189,7 +189,16 @@ async def test_processes_s3_job_uploads_summary_and_creates_success_outbox(tmp_p
     assert repository.completed[0]["summary_key"] == expected_key
     event = repository.completed[0]["event"]
     assert event.event_type == "summary_generated"
-    assert event.payload["summary"] == {"bucket": "summaries", "key": expected_key}
+    assert event.payload == {
+        "event_id": event.event_id,
+        "event_type": "summary_generated",
+        "schema_version": 1,
+        "correlation_id": "corr-1",
+        "job_id": "job-1",
+        "user_id": "user-1",
+        "material_id": "material-1",
+        "summary": {"bucket": "summaries", "key": expected_key},
+    }
     assert not repository.retries
     assert not repository.failed
     assert temporary_directory.cleaned
@@ -257,7 +266,8 @@ async def test_last_retryable_attempt_fails_job_and_creates_failure_outbox(tmp_p
 
     assert not repository.retries
     assert len(repository.failed) == 1
-    assert repository.failed[0]["event"].payload["retryable"] is False
+    assert repository.failed[0]["event"].payload["retryable"] is True
+    assert repository.failed[0]["retryable"] is True
 
 
 @pytest.mark.asyncio

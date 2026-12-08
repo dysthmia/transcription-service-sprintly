@@ -224,18 +224,21 @@ async def test_complete_and_fail_create_outbox_rows_atomically(
         topic="transcript.events",
         partition_key="user-1",
         event_type="transcription_failed",
-        payload={"event_id": "outbox-fail"},
+        payload={"event_id": "outbox-fail", "retryable": True},
     )
     async with session_factory() as session:
         await JobsRepository(session).fail_job_with_outbox(
             "job-fail",
             failed_lease_token,
-            error_code="empty_content",
-            error_message="No content",
+            error_code="s3_temporary_failure",
+            error_message="Temporarily unavailable",
+            retryable=True,
             event=failed_event,
         )
 
     async with session_factory() as session:
+        failed_job = await session.get(TranscriptionJob, "job-fail")
+        assert failed_job is not None and failed_job.retryable is True
         jobs = {
             job.job_id: job.status
             for job in (await session.scalars(select(TranscriptionJob))).all()

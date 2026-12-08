@@ -54,7 +54,6 @@ class Settings(BaseSettings):
     s3_access_key_id: SecretStr
     s3_secret_access_key: SecretStr
     s3_output_bucket: str
-    s3_allowed_source_buckets: str = ""
     s3_addressing_style: str = "auto"
     s3_allow_insecure_endpoint: bool = False
 
@@ -96,8 +95,6 @@ class Settings(BaseSettings):
             and self.kafka_sasl_password
         ):
             raise ValueError("SASL_SSL requires Kafka SASL credentials")
-        if not self.allowed_source_buckets:
-            raise ValueError("S3_ALLOWED_SOURCE_BUCKETS must be set in production")
         for name, url, allow_http in (
             ("S3_ENDPOINT_URL", self.s3_endpoint_url, self.s3_allow_insecure_endpoint),
             ("DEEPSEEK_BASE_URL", self.deepseek_base_url, False),
@@ -106,15 +103,6 @@ class Settings(BaseSettings):
             if urlparse(url).scheme != "https" and not allow_http:
                 raise ValueError(f"{name} must use HTTPS in production")
         return self
-
-    @property
-    def allowed_source_buckets(self) -> frozenset[str]:
-        return frozenset(
-            bucket.strip()
-            for bucket in self.s3_allowed_source_buckets.split(",")
-            if bucket.strip()
-        )
-
 
 @lru_cache
 def get_settings() -> Settings:

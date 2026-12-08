@@ -18,7 +18,6 @@ from app.features.jobs.schemas import NewJob
 from app.infrastructure.kafka.schemas import (
     MaterialUploadedEvent,
     S3Source,
-    YouTubeSource,
 )
 
 logger = structlog.get_logger(__name__)
@@ -106,13 +105,6 @@ class MaterialUploadedConsumer:
             correlation_id=event.correlation_id,
             material_id=event.material_id,
         )
-        allowed_source_buckets = getattr(self._settings, "allowed_source_buckets", frozenset())
-        if isinstance(event.source, S3Source) and (
-            allowed_source_buckets and event.source.bucket not in allowed_source_buckets
-        ):
-            await self._send_to_dlq(message, error_code="source_bucket_not_allowed")
-            await self._commit_offset(message)
-            return
         is_new_job = await self._register_job(event)
         if is_new_job:
             logger.info(
@@ -159,16 +151,7 @@ class MaterialUploadedConsumer:
                 source_key=source.key,
             )
 
-        assert isinstance(source, YouTubeSource)
-        return NewJob(
-            job_id=event.job_id,
-            material_id=event.material_id,
-            user_id=event.user_id,
-            correlation_id=event.correlation_id,
-            source_event_id=event.event_id,
-            pipeline_version=self._settings.pipeline_version,
-            source_url=source.url,
-        )
+        raise ValueError("Unsupported source type")
 
     async def _send_to_dlq(self, message: Any, *, error_code: str = "invalid_payload") -> None:
         """Публикует диагностику, не содержащую тело невалидного сообщения."""

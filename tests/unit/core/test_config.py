@@ -81,7 +81,6 @@ def test_production_rejects_plaintext_kafka_and_http_api(
 def test_production_accepts_secure_transport(settings_environment: None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("KAFKA_SECURITY_PROTOCOL", "SSL")
-    monkeypatch.setenv("S3_ALLOWED_SOURCE_BUCKETS", "materials")
 
     settings = Settings(_env_file=None)
 

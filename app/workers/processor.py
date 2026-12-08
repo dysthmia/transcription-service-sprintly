@@ -39,7 +39,9 @@ class JobProcessor:
         summarization_service: SummarizationService,
         *,
         repository_factory: Callable[[Any], JobsRepository] = JobsRepository,
-        temporary_directory: Callable[..., tempfile.TemporaryDirectory[str]] = tempfile.TemporaryDirectory,
+        temporary_directory: Callable[
+            ..., tempfile.TemporaryDirectory[str]
+        ] = tempfile.TemporaryDirectory,
     ) -> None:
         self._settings = settings
         self._database = database
@@ -80,22 +82,33 @@ class JobProcessor:
             self._maintain_lease(job, lease_lost), name=f"job-lease-{job.job_id}"
         )
         try:
-            temporary_directory = self._temporary_directory(prefix=f"transcript-job-{job.job_id}-")
+            temporary_directory = self._temporary_directory(
+                prefix=f"transcript-job-{job.job_id}-"
+            )
             workdir = Path(temporary_directory.name)
             processing_started_at = perf_counter()
             logger.info("job.processing.started")
             source = await self._run_stage(
-                job, current_stage, lambda: self._download_source(job, workdir), lease_lost
+                job,
+                current_stage,
+                lambda: self._download_source(job, workdir),
+                lease_lost,
             )
 
             current_stage = JobStage.EXTRACT
             extracted = await self._run_stage(
-                job, current_stage, lambda: self._extraction_service.extract(source), lease_lost
+                job,
+                current_stage,
+                lambda: self._extraction_service.extract(source),
+                lease_lost,
             )
 
             current_stage = JobStage.CLEAN
             cleaned_content = await self._run_stage(
-                job, current_stage, lambda: self._clean_content(extracted.content), lease_lost
+                job,
+                current_stage,
+                lambda: self._clean_content(extracted.content),
+                lease_lost,
             )
 
             current_stage = JobStage.SUMMARIZE
@@ -168,11 +181,15 @@ class JobProcessor:
         )
         return result
 
-    async def _download_source(self, job: TranscriptionJob, workdir: Path) -> Path | str:
+    async def _download_source(
+        self, job: TranscriptionJob, workdir: Path
+    ) -> Path | str:
         if job.source_url:
             return job.source_url
         if not job.source_bucket or not job.source_key:
-            raise ContentError("source_unavailable", "У задания отсутствует исходный материал.")
+            raise ContentError(
+                "source_unavailable", "У задания отсутствует исходный материал."
+            )
 
         suffix = Path(job.source_key).suffix
         destination = workdir / f"source{suffix}"
@@ -187,12 +204,16 @@ class JobProcessor:
     def _clean_content(content: str) -> str:
         cleaned = content.strip()
         if not cleaned:
-            raise ContentError("empty_content", "В материале нет извлекаемого содержимого.")
+            raise ContentError(
+                "empty_content", "В материале нет извлекаемого содержимого."
+            )
         return cleaned
 
     async def _start_stage(self, job: TranscriptionJob, stage: JobStage) -> None:
         if not job.lease_token:
-            raise TransientExternalError("lease_lost", "У задания отсутствует lease token.")
+            raise TransientExternalError(
+                "lease_lost", "У задания отсутствует lease token."
+            )
         async with self._database.session() as session, session.begin():
             repository = self._repository_factory(session)
             updated = await repository.update_stage_and_extend_lease(
@@ -234,7 +255,10 @@ class JobProcessor:
         stage: JobStage,
         error: TranscriptError,
     ) -> None:
-        if isinstance(error, TransientExternalError) and job.attempt_count < self._settings.job_max_attempts:
+        if (
+            isinstance(error, TransientExternalError)
+            and job.attempt_count < self._settings.job_max_attempts
+        ):
             await self._move_to_retry_wait(job, error)
             return
         await self._fail_job(job, stage, error)
@@ -302,7 +326,9 @@ class JobProcessor:
                     detected_type=detected_type,
                     models={
                         **job.models,
-                        "summary_model": getattr(self._settings, "deepseek_model", "unknown"),
+                        "summary_model": getattr(
+                            self._settings, "deepseek_model", "unknown"
+                        ),
                         "extraction": extraction_metadata,
                     },
                     event=event,
@@ -315,6 +341,7 @@ class JobProcessor:
     async def _fail_job(
         self, job: TranscriptionJob, stage: JobStage, error: TranscriptError
     ) -> None:
+        retryable = isinstance(error, TransientExternalError)
         event_id = str(uuid4())
         event = NewOutboxEvent(
             event_id=event_id,
@@ -332,7 +359,7 @@ class JobProcessor:
                 "failed_stage": stage.value,
                 "error_code": error.error_code,
                 "error_message": error.user_message,
-                "retryable": False,
+                "retryable": retryable,
             },
         )
         async with self._database.session() as session:
@@ -343,6 +370,7 @@ class JobProcessor:
                     self._require_lease_token(job),
                     error_code=error.error_code,
                     error_message=error.user_message,
+                    retryable=retryable,
                     event=event,
                 )
             except LookupError:
@@ -353,7 +381,7 @@ class JobProcessor:
             "job.failed",
             stage=stage.value,
             error_code=error.error_code,
-            retryable=False,
+            retryable=retryable,
         )
 
     @staticmethod
@@ -364,6 +392,4 @@ class JobProcessor:
 
     @staticmethod
     def _summary_key(job: TranscriptionJob) -> str:
-        return (
-            f"users/{job.user_id}/materials/{job.material_id}/jobs/{job.job_id}/summary.md"
-        )
+        return f"users/{job.user_id}/materials/{job.material_id}/jobs/{job.job_id}/summary.md"

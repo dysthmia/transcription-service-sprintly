@@ -36,33 +36,35 @@ def test_material_uploaded_accepts_s3_source() -> None:
     assert event.source.bucket == "learning-materials"
 
 
-def test_material_uploaded_accepts_youtube_source() -> None:
-    event = MaterialUploadedEvent.model_validate(
-        {
-            **COMMON_FIELDS,
-            "event_type": "material_uploaded",
-            "material_id": "material-1",
-            "source": {
-                "type": "youtube",
-                "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-            },
-        }
-    )
-
-    assert event.source.type == "youtube"
-    assert event.source.url == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+def test_material_uploaded_accepts_integral_float_schema_version() -> None:
+    event = MaterialUploadedEvent.model_validate({
+        **COMMON_FIELDS, "schema_version": 1.0, "event_type": "material_uploaded",
+        "material_id": "material-1",
+        "source": {"type": "s3", "bucket": "materials", "key": "source.txt"},
+    })
+    assert event.schema_version == 1
 
 
-def test_material_uploaded_rejects_non_youtube_url() -> None:
-    with pytest.raises(ValidationError, match="YouTube"):
+def test_material_uploaded_rejects_youtube_source() -> None:
+    with pytest.raises(ValidationError):
         MaterialUploadedEvent.model_validate(
             {
                 **COMMON_FIELDS,
                 "event_type": "material_uploaded",
                 "material_id": "material-1",
-                "source": {"type": "youtube", "url": "https://example.com/video"},
+                "source": {"type": "youtube", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
             }
         )
+
+
+@pytest.mark.parametrize("version", [0, 2, 1000, True, "1"])
+def test_material_uploaded_rejects_unsupported_version(version: object) -> None:
+    with pytest.raises(ValidationError):
+        MaterialUploadedEvent.model_validate({
+            **COMMON_FIELDS, "schema_version": version, "event_type": "material_uploaded",
+            "material_id": "material-1",
+            "source": {"type": "s3", "bucket": "materials", "key": "source.txt"},
+        })
 
 
 def test_material_uploaded_rejects_wrong_event_type() -> None:
@@ -100,7 +102,7 @@ def test_outbound_events_serialize_to_json_compatible_dicts() -> None:
             **COMMON_FIELDS,
             "event_type": "summary_generated",
             "material_id": "material-1",
-            "summary": {"bucket": "transcript-output", "key": "jobs/job-1/summary.md"},
+            "summary": {"bucket": "transcript-output", "key": "users/user-1/materials/material-1/jobs/job-1/summary.md"},
         }
     )
     failed_event = TranscriptionFailedEvent.model_validate(
@@ -119,7 +121,7 @@ def test_outbound_events_serialize_to_json_compatible_dicts() -> None:
         **COMMON_FIELDS,
         "event_type": "summary_generated",
         "material_id": "material-1",
-        "summary": {"bucket": "transcript-output", "key": "jobs/job-1/summary.md"},
+        "summary": {"bucket": "transcript-output", "key": "users/user-1/materials/material-1/jobs/job-1/summary.md"},
     }
     assert failed_event.model_dump(mode="json") == {
         **COMMON_FIELDS,
