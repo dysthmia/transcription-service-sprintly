@@ -51,18 +51,13 @@ class SummarizationService:
                 return current[0]
             groups = _group_parts(current, merge_budget)
             if len(groups) == len(current):
-                raise ContentError(
-                    "llm_output_too_large",
-                    "Промежуточный конспект превышает безопасный размер объединения.",
-                )
+                # Сохраняем подробности, если части не помещаются вместе в запрос.
+                return "\n\n".join(current)
             current = [
                 await self._complete(build_merge_prompt(group))
                 for group in groups
             ]
-        raise ContentError(
-            "llm_output_too_large",
-            "Не удалось объединить большой материал в допустимый размер.",
-        )
+        return "\n\n".join(current)
 
     async def _complete(self, prompt: str) -> str:
         try:

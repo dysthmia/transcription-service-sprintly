@@ -81,6 +81,19 @@ async def test_chunked_summary_keeps_table_and_latex_in_merge_input() -> None:
 
 
 @pytest.mark.asyncio
+async def test_large_partial_summaries_are_preserved_when_they_cannot_be_merged() -> None:
+    first = "# Первая часть\n\n" + "А" * 600
+    second = "# Вторая часть\n\n" + "Б" * 600
+    client = FakeDeepSeekClient([first, second])
+    service = SummarizationService(settings(chunk_size=100), client)
+
+    result = await service.summarize("Первый абзац. " * 5 + "\n\n" + "Второй абзац. " * 5)
+
+    assert result == first + "\n\n" + second
+    assert len(client.prompts) == 2
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("response", ["", " \n\t "])
 async def test_empty_model_result_is_invalid_output(response: str) -> None:
     service = SummarizationService(settings(), FakeDeepSeekClient([response]))
