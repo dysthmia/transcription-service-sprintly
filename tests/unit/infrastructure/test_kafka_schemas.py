@@ -57,11 +57,44 @@ def test_material_uploaded_rejects_youtube_source() -> None:
         )
 
 
-@pytest.mark.parametrize("version", [0, 2, 1000, True, "1"])
+@pytest.mark.parametrize("version", [0, 3, 1000, True, "1"])
 def test_material_uploaded_rejects_unsupported_version(version: object) -> None:
     with pytest.raises(ValidationError):
         MaterialUploadedEvent.model_validate({
             **COMMON_FIELDS, "schema_version": version, "event_type": "material_uploaded",
+            "material_id": "material-1",
+            "source": {"type": "s3", "bucket": "materials", "key": "source.txt"},
+        })
+
+
+def test_material_uploaded_v2_accepts_canonical_youtube_url() -> None:
+    event = MaterialUploadedEvent.model_validate({
+        **COMMON_FIELDS, "schema_version": 2.0, "event_type": "material_uploaded",
+        "material_id": "material-1",
+        "source": {"type": "youtube", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+    })
+    assert event.schema_version == 2
+    assert event.source.type == "youtube"
+
+
+@pytest.mark.parametrize("url", [
+    "https://youtu.be/dQw4w9WgXcQ",
+    "http://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ&x=1",
+    "https://www.youtube.com/watch?v=short",
+])
+def test_material_uploaded_v2_rejects_noncanonical_urls(url: str) -> None:
+    with pytest.raises(ValidationError):
+        MaterialUploadedEvent.model_validate({
+            **COMMON_FIELDS, "schema_version": 2, "event_type": "material_uploaded",
+            "material_id": "material-1", "source": {"type": "youtube", "url": url},
+        })
+
+
+def test_material_uploaded_v2_rejects_s3_source() -> None:
+    with pytest.raises(ValidationError):
+        MaterialUploadedEvent.model_validate({
+            **COMMON_FIELDS, "schema_version": 2, "event_type": "material_uploaded",
             "material_id": "material-1",
             "source": {"type": "s3", "bucket": "materials", "key": "source.txt"},
         })

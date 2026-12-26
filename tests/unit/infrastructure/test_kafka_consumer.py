@@ -204,6 +204,7 @@ async def test_invalid_payload_is_sent_to_dlq_before_offset_commit(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("change", [
+    {"schema_version": 3},
     {"schema_version": 2},
     {"source": {"type": "youtube", "url": "https://youtu.be/dQw4w9WgXcQ"}},
     {"source": {"bucket": "materials", "key": "source.txt"}},
@@ -221,6 +222,32 @@ async def test_unsupported_contract_goes_to_dlq(settings: SimpleNamespace, chang
 
     assert len(producer.sent) == 1
     assert calls == ["offset_commit"]
+
+
+@pytest.mark.asyncio
+async def test_youtube_event_registers_url_and_commits(settings: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+    jobs: list[Any] = []
+
+    class CapturingRepository(FakeRepository):
+        async def create_job(self, job: Any) -> bool:
+            jobs.append(job)
+            return True
+
+    monkeypatch.setattr("app.infrastructure.kafka.consumer.JobsRepository", CapturingRepository)
+    producer = FakeProducer()
+    handler = MaterialUploadedConsumer(settings, FakeDatabase(calls), consumer=FakeConsumer(calls), dlq_producer=producer)
+    message = valid_message()
+    payload = json.loads(message.value)
+    payload.update(schema_version=2, source={"type": "youtube", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"})
+    message.value = json.dumps(payload).encode()
+
+    await handler.handle_message(message)
+
+    assert calls == ["db_commit", "offset_commit"]
+    assert jobs[0].source_url == payload["source"]["url"]
+    assert jobs[0].source_bucket is None and jobs[0].source_key is None
+    assert not producer.sent
 
 
 @pytest.mark.asyncio

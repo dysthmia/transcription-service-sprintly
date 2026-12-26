@@ -151,7 +151,15 @@ class MaterialUploadedConsumer:
                 source_key=source.key,
             )
 
-        raise ValueError("Unsupported source type")
+        return NewJob(
+            job_id=event.job_id,
+            material_id=event.material_id,
+            user_id=event.user_id,
+            correlation_id=event.correlation_id,
+            source_event_id=event.event_id,
+            pipeline_version=self._settings.pipeline_version,
+            source_url=source.url,
+        )
 
     async def _send_to_dlq(self, message: Any, *, error_code: str = "invalid_payload") -> None:
         """Публикует диагностику, не содержащую тело невалидного сообщения."""

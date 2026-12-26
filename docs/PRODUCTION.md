@@ -3,7 +3,7 @@
 ## 1. Общие сведения
 
 Transcript — фоновый сервис учебной платформы Sprintly. Он читает из Kafka событие
-`material_uploaded`, сохраняет задачу в PostgreSQL, получает материал из S3,
+`material_uploaded`, сохраняет задачу в PostgreSQL, получает материал из S3 или YouTube,
 создаёт подробный Markdown-конспект на русском языке, сохраняет
 `summary.md` в S3 и публикует `summary_generated` или `transcription_failed` через
 Kafka transactional outbox.

@@ -2,7 +2,7 @@
 
 Production-инструкция: [`docs/PRODUCTION.md`](docs/PRODUCTION.md).
 
-**Transcript** — отдельный Python-сервис обучающей платформы Sprintly. По событию из Kafka получает материал из S3, извлекает содержание и создаёт **подробный конспект на русском языке в Markdown** для Teacher. Результат сохраняется в S3, а его местоположение отправляется через Kafka. Поддержка YouTube в Kafka ожидает отдельного согласования.
+**Transcript** — отдельный Python-сервис обучающей платформы Sprintly. По событию из Kafka получает материал из S3 или YouTube, извлекает содержание и создаёт **подробный конспект на русском языке в Markdown** для Teacher. Результат сохраняется в S3, а его местоположение отправляется через Kafka.
 
 ## 1. Границы ответственности и договорённости
 
@@ -266,7 +266,7 @@ runbooks are maintained in [`docs/observability.md`](docs/observability.md).
 
 ## 7. Kafka-контракты
 
-Входной контракт `material_uploaded` v1 принимает только S3 с обязательными `source.type="s3"`, `source.bucket` и `source.key`. Неподдерживаемые версии и типы источника отправляются в DLQ. SHA-256 проверяет Main при загрузке; в этом контракте контрольная сумма не передаётся. YouTube требует отдельного согласования формата и версии.
+Входной контракт `material_uploaded` v1 принимает S3 с обязательными `source.type="s3"`, `source.bucket` и `source.key`; v2 принимает YouTube с `source.type="youtube"` и каноническим HTTPS URL `https://www.youtube.com/watch?v=XXXXXXXXXXX`. Неподдерживаемые версии и типы источника отправляются в DLQ. SHA-256 проверяет Main при загрузке; в этом контракте контрольная сумма не передаётся.
 
 Общие поля: `event_id`, `event_type`, `schema_version`, `correlation_id`, `job_id`, `user_id`. Kafka partition key: `user_id`. DLQ-топики: `material.events.dlq`, при необходимости `transcript.events.dlq` согласно конфигурации общего брокера.
 
@@ -291,7 +291,7 @@ S3:
 }
 ```
 
-YouTube — **проект расширения, до согласования не production-контракт**:
+YouTube v2:
 
 ```json
 {
@@ -304,12 +304,10 @@ YouTube — **проект расширения, до согласования �
   "user_id": "user_42",
   "source": {
     "type": "youtube",
-    "url": "https://www.youtube.com/watch?v=VIDEO_ID"
+    "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
   }
 }
 ```
-
-Номер `2` здесь — **предложение версии**, окончательный номер назначается совместно с Sprintly.
 
 ### Выход: `summary_generated` (`transcript.events`)
 

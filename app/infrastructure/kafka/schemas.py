@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import re
 from typing import Literal
-from urllib.parse import parse_qs, urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class KafkaEvent(BaseModel):
@@ -37,34 +36,13 @@ class YouTubeSource(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["youtube"]
-    url: str = Field(min_length=1, max_length=2_048)
+    url: str = Field(min_length=43, max_length=43)
 
     @field_validator("url")
     @classmethod
     def validate_youtube_url(cls, value: str) -> str:
-        """Accept only common YouTube video URL forms, not arbitrary HTTP URLs."""
-        parsed = urlparse(value)
-        host = (parsed.hostname or "").lower()
-
-        if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
-            raise ValueError("URL must be an HTTP(S) YouTube video URL")
-
-        video_id: str | None = None
-        if host in {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}:
-            if parsed.path == "/watch":
-                video_id = parse_qs(parsed.query).get("v", [None])[0]
-            else:
-                path_parts = [part for part in parsed.path.split("/") if part]
-                if len(path_parts) == 2 and path_parts[0] in {"shorts", "embed", "live"}:
-                    video_id = path_parts[1]
-        elif host in {"youtu.be", "www.youtu.be"}:
-            path_parts = [part for part in parsed.path.split("/") if part]
-            if len(path_parts) == 1:
-                video_id = path_parts[0]
-
-        if video_id is None or re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id) is None:
-            raise ValueError("URL must contain a valid YouTube video identifier")
-
+        if not re.fullmatch(r"https://www\.youtube\.com/watch\?v=[A-Za-z0-9_-]{11}", value):
+            raise ValueError("URL must be a canonical HTTPS YouTube watch URL")
         return value
 
 
@@ -72,9 +50,9 @@ class MaterialUploadedEvent(KafkaEvent):
     """Входящее событие, запрашивающее обработку загруженного материала."""
 
     event_type: Literal["material_uploaded"]
-    schema_version: int = Field(ge=1, le=1)
+    schema_version: int = Field(ge=1, le=2)
     material_id: str = Field(min_length=1, max_length=255)
-    source: S3Source
+    source: S3Source | YouTubeSource = Field(discriminator="type")
 
     @field_validator("schema_version", mode="before")
     @classmethod
@@ -82,6 +60,12 @@ class MaterialUploadedEvent(KafkaEvent):
         if type(value) not in (int, float):
             raise ValueError("schema_version must be a JSON number")
         return value
+
+    @model_validator(mode="after")
+    def validate_version_source(self) -> MaterialUploadedEvent:
+        if (self.schema_version == 1) != isinstance(self.source, S3Source):
+            raise ValueError("S3 requires schema version 1; YouTube requires version 2")
+        return self
 
 
 class SummaryLocation(BaseModel):
